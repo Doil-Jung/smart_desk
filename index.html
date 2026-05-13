@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="스마트 책상 자동 다리 들기 시뮬레이션 — 로드셀 기반 무게중심 계산">
+    <title>🪑 스마트 책상 시뮬레이션</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="header">
+        <h1>🪑 스마트 책상 — 자동 다리 들기 시뮬레이션</h1>
+        <span class="subtitle">로드셀 하중 기반 무게중심 계산 · 기저면 안정성 판단</span>
+        <div class="version-tabs" id="version-tabs">
+            <button class="version-tab active" data-version="v1">
+                <span class="tab-label">V1</span>
+                <span class="tab-desc">4다리 기본</span>
+            </button>
+            <button class="version-tab" data-version="v2">
+                <span class="tab-label">V2</span>
+                <span class="tab-desc">다리1개 추가</span>
+            </button>
+            <button class="version-tab" data-version="v3">
+                <span class="tab-label">V3</span>
+                <span class="tab-desc">다리2개 추가</span>
+            </button>
+            <button class="version-tab" data-version="v4">
+                <span class="tab-label">V4</span>
+                <span class="tab-desc">무게추 이동</span>
+            </button>
+            <button class="version-tab" data-version="v5">
+                <span class="tab-label">V5</span>
+                <span class="tab-desc">근접센싱 로봇청소기</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <div class="canvas-area">
+            <div class="sim-container">
+                <div id="container-3d"></div>
+                <div id="info-overlay"></div>
+                <div class="camera-hint">🖱 좌클릭: 회전 | 스크롤: 줌 | 우클릭: 이동 · 📦 물체를 드래그하여 이동 · 🧹 빗자루를 다리 쪽으로 드래그하면 충돌 감지</div>
+            </div>
+        </div>
+
+        <div class="control-panel">
+            <!-- 상태 표시 -->
+            <div class="panel-section" style="background: linear-gradient(135deg, rgba(58,134,255,0.08), rgba(131,56,236,0.08));">
+                <h3>📊 로드셀 측정값</h3>
+                <div class="loadcell-grid" id="loadcell-grid">
+                    <!-- JS에서 동적 생성 -->
+                </div>
+                <div style="margin-top:10px; font-size:12px; color: rgba(255,255,255,0.5);">
+                    총 하중: <span id="total-weight" style="color:#4ade80; font-weight:600;">0.00 kg</span>
+                </div>
+            </div>
+
+            <!-- 무게중심 -->
+            <div class="panel-section" style="background: linear-gradient(135deg, rgba(74,222,128,0.08), rgba(52,211,153,0.06));">
+                <h3>⊕ 무게중심 (CoG)</h3>
+                <div style="font-size:12px; line-height:1.8; font-family: 'Inter', monospace;">
+                    <div>X: <span id="cog-x" style="color:#3a86ff; font-weight:600;">0.000</span> m</div>
+                    <div>Y: <span id="cog-y" style="color:#ff006e; font-weight:600;">0.000</span> m</div>
+                </div>
+            </div>
+
+            <!-- 안정성 판단 -->
+            <div class="panel-section" id="stability-panel">
+                <h3>🛡️ 안정성 판단</h3>
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+                    <span style="font-size:12px; color:rgba(255,255,255,0.6);">안전장치</span>
+                    <button id="btn-safety-toggle" class="safety-toggle on" title="안정성 검사 ON/OFF">🔒 ON</button>
+                </div>
+                <div id="stability-status" class="stability-box idle">
+                    빗자루를 다리로 드래그하세요
+                </div>
+                <div id="stability-detail" style="font-size:11px; color:rgba(255,255,255,0.4); margin-top:8px; line-height:1.5;">
+                    빗자루를 드래그해서 다리에 가까이 가져가면 충돌을 감지합니다.
+                </div>
+            </div>
+
+            <!-- 물체 설정 -->
+            <div class="panel-section">
+                <h3>📦 물체 설정</h3>
+                <div class="slider-group">
+                    <div class="slider-label"><span>물체 질량 (kg)</span><span class="slider-val" id="val-objMass">3.0</span></div>
+                    <input type="range" id="slider-objMass" min="0.5" max="20" step="0.5" value="3.0">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label"><span>책상 질량 (kg)</span><span class="slider-val" id="val-deskMass">8.0</span></div>
+                    <input type="range" id="slider-deskMass" min="2" max="30" step="0.5" value="8.0">
+                </div>
+                <button class="btn" id="btn-reset-obj" style="width:100%; margin-top:6px;">⟲ 물체 위치 초기화</button>
+                <div id="cw-settings" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
+                    <div class="slider-group">
+                        <div class="slider-label"><span>🏋️ 무게추 (kg)</span><span class="slider-val" id="val-cwMass">3.0</span></div>
+                        <input type="range" id="slider-cwMass" min="0.5" max="10" step="0.5" value="3.0">
+                    </div>
+                    <div style="font-size:11px; color:rgba(255,255,255,0.4); margin-top:4px;">무게추 위치: <span id="cw-pos" style="color:#e040fb;">중앙</span></div>
+                </div>
+                <div id="v5-settings" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
+                    <div style="font-size:12px; color:rgba(255,255,255,0.7); margin-bottom:4px;">🤖 로봇청소기 모드</div>
+                    <div style="font-size:10px; color:rgba(255,255,255,0.35); line-height:1.5;">전도성 테이프 정전용량 감지<br>감지 범위: 5cm | 로봇청소기를 드래그하세요</div>
+                </div>
+            </div>
+
+            <!-- 책상 크기 -->
+            <div class="panel-section">
+                <h3>📐 책상 크기</h3>
+                <div class="slider-group">
+                    <div class="slider-label"><span>가로 (m)</span><span class="slider-val" id="val-deskW">0.80</span></div>
+                    <input type="range" id="slider-deskW" min="0.4" max="1.5" step="0.05" value="0.80">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label"><span>세로 (m)</span><span class="slider-val" id="val-deskD">0.50</span></div>
+                    <input type="range" id="slider-deskD" min="0.3" max="1.2" step="0.05" value="0.50">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label"><span>높이 (m)</span><span class="slider-val" id="val-deskH">0.70</span></div>
+                    <input type="range" id="slider-deskH" min="0.3" max="1.2" step="0.05" value="0.70">
+                </div>
+            </div>
+
+            <!-- 범례 -->
+            <div class="panel-section">
+                <h3>범례</h3>
+                <div class="legend">
+                    <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div><span>안전 기저면</span></div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#ff4444"></div><span>위험 기저면</span></div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#ff006e"></div><span>무게중심 (CoG)</span></div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#ffbe0b"></div><span>책상 위 물체</span></div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#3a86ff"></div><span>리니어 액추에이터</span></div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#ff8800"></div><span>추가 다리 (V2/V3)</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="three.min.js"></script>
+    <script src="orbit.js"></script>
+    <script src="desk-versions.js"></script>
+    <script src="sim.js"></script>
+</body>
+</html>
